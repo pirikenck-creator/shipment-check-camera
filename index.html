@@ -15,35 +15,38 @@ body {
 }
 h2 { text-align: center; }
 label {
-  display:block;
-  margin-top:20px;
-  font-size:18px;
+  display: block;
+  margin-top: 20px;
+  font-size: 18px;
 }
-select,input,button {
-  width:100%;
-  box-sizing:border-box;
-  padding:16px;
-  margin-top:8px;
-  font-size:18px;
-  border-radius:10px;
+select, input, button {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 16px;
+  margin-top: 8px;
+  font-size: 18px;
+  border-radius: 10px;
 }
 button {
-  background:#16834c;
-  color:white;
-  border:0;
-  font-weight:bold;
+  background: #16834c;
+  color: white;
+  border: 0;
+  font-weight: bold;
+}
+button + button {
+  margin-top: 12px;
 }
 #reader {
-  width:100%;
-  margin-top:20px;
+  width: 100%;
+  margin-top: 20px;
 }
 #status {
-  background:white;
-  padding:16px;
-  margin-top:20px;
-  border-radius:10px;
-  font-size:17px;
-  white-space:pre-line;
+  background: white;
+  padding: 16px;
+  margin-top: 20px;
+  border-radius: 10px;
+  font-size: 17px;
+  white-space: pre-line;
 }
 </style>
 </head>
@@ -69,12 +72,16 @@ button {
 <div id="status">出荷データを読み込んでください。</div>
 
 <script>
-const API_URL = "https://script.google.com/macros/s/AKfycbxGY2OWsg_iQ_9Al2pucV85MDLTyHHzcHkYututiq9rO0OejOhJwkynBy-Vp5_cF6ZN/exec";
+const API_URL =
+"https://script.google.com/macros/s/AKfycbxGY2OWsg_iQ_9Al2pucV85MDLTyHHzcHkYututiq9rO0OejOhJwkynBy-Vp5_cF6ZN/exec";
 
 let orders = [];
 let scanner = null;
 let busy = false;
+let cameraStarted = false;
 
+
+// API通信
 function api(params) {
   return new Promise((resolve, reject) => {
     const callback = "shipmentCallback_" +
@@ -98,7 +105,7 @@ function api(params) {
       if (finished) return;
       finished = true;
       cleanup();
-      reject(new Error("通信タイムアウト。Safariの接続を確認してください"));
+      reject(new Error("通信タイムアウト。接続を確認してください。"));
     }, 20000);
 
     window[callback] = data => {
@@ -114,7 +121,7 @@ function api(params) {
       finished = true;
       clearTimeout(timer);
       cleanup();
-      reject(new Error("API読み込み失敗。URLまたは公開権限を確認してください"));
+      reject(new Error("API通信に失敗しました。"));
     };
 
     script.src = API_URL + "?" + query.toString();
@@ -122,15 +129,18 @@ function api(params) {
   });
 }
 
-function updateProductList() {
+
+// 商品一覧表示
+function updateProductList(selectedOrderId) {
   const select = document.getElementById("product");
-  const previousIndex = Number(select.value);
 
   select.innerHTML = "";
 
   if (orders.length === 0) {
-    select.innerHTML =
-      '<option value="">未検品の商品はありません</option>';
+    const option = document.createElement("option");
+    option.value = "";
+    option.textContent = "未検品の商品はありません";
+    select.appendChild(option);
     return;
   }
 
@@ -143,16 +153,26 @@ function updateProductList() {
     select.appendChild(option);
   });
 
-  select.value = String(
-    Math.min(previousIndex, orders.length - 1)
+  let selectedIndex = orders.findIndex(
+    o => String(o.orderId) === String(selectedOrderId)
   );
+
+  if (selectedIndex < 0) selectedIndex = 0;
+  select.value = String(selectedIndex);
 }
 
+
+// 出荷データ取得
 async function loadOrders() {
   const pin = document.getElementById("pin").value;
+  const current = orders[
+    Number(document.getElementById("product").value)
+  ];
+  const selectedOrderId = current ? current.orderId : "";
 
   if (!pin) {
-    alert("暗証番号を入力してください");
+    document.getElementById("status").textContent =
+      "暗証番号を入力してください。";
     return;
   }
 
@@ -162,13 +182,13 @@ async function loadOrders() {
   try {
     const data = await api({
       action: "getPendingOrders",
-      pin
+      pin: pin
     });
 
     if (!data.ok) throw new Error(data.message);
 
     orders = data.rows || [];
-    updateProductList();
+    updateProductList(selectedOrderId);
 
     document.getElementById("status").textContent =
       "出荷データ読み込み完了：" + orders.length + "件";
@@ -179,14 +199,24 @@ async function loadOrders() {
   }
 }
 
+
+// カメラ起動
 async function startCamera() {
+  if (cameraStarted) {
+    document.getElementById("status").textContent =
+      "カメラはすでに起動しています。";
+    return;
+  }
+
   if (!orders.length) {
-    alert("先に出荷データを読み込んでください");
+    document.getElementById("status").textContent =
+      "先に出荷データを読み込んでください。";
     return;
   }
 
   if (!document.getElementById("product").value) {
-    alert("検品する商品を選んでください");
+    document.getElementById("status").textContent =
+      "検品する商品を選んでください。";
     return;
   }
 
@@ -198,95 +228,135 @@ async function startCamera() {
     await scanner.start(
       { facingMode: "environment" },
       {
-        fps: 10,
-        qrbox: { width: 260, height: 130 },
+        fps: 15,
+        qrbox: { width: 300, height: 150 },
+        aspectRatio: 1.5,
+        disableFlip: false,
         formatsToSupport: [
           Html5QrcodeSupportedFormats.EAN_13,
-          Html5QrcodeSupportedFormats.EAN_8
+          Html5QrcodeSupportedFormats.EAN_8,
+          Html5QrcodeSupportedFormats.UPC_A,
+          Html5QrcodeSupportedFormats.UPC_E,
+          Html5QrcodeSupportedFormats.CODE_128
         ]
       },
       code => {
         if (!busy) {
           busy = true;
-          scanner.pause(true);
+
+          try {
+            scanner.pause(true);
+          } catch (e) {}
+
           checkJAN(code);
         }
       },
       () => {}
     );
 
+    cameraStarted = true;
+
     document.getElementById("status").textContent =
       "カメラ起動中。JANコードを読み取ってください。";
 
   } catch (e) {
     busy = false;
+    cameraStarted = false;
+
     document.getElementById("status").textContent =
       "カメラエラー：" + e;
   }
 }
 
+
+// カメラ再開
+function resumeCamera() {
+  busy = false;
+
+  if (scanner && cameraStarted) {
+    try {
+      scanner.resume();
+    } catch (e) {
+      document.getElementById("status").textContent +=
+        "\nカメラ再開に失敗しました。カメラを再起動してください。";
+    }
+  }
+}
+
+
+// JANコード検品
 async function checkJAN(jan) {
   const index = Number(
     document.getElementById("product").value
   );
+
   const order = orders[index];
 
-  if (!order) {
-    busy = false;
-    scanner.resume();
-    return;
-  }
-
-  document.getElementById("status").textContent =
-    "読み取り：" + jan + " 照合中...";
-
-  if (String(jan) !== String(order.jan)) {
-    alert("商品が違います！\nJAN：" + jan);
-    document.getElementById("status").textContent =
-      "商品違い！正しい商品を確認してください。";
-    busy = false;
-    scanner.resume();
-    return;
-  }
-
   try {
+    if (!order) {
+      throw new Error("検品対象がありません。出荷データを更新してください。");
+    }
+
+    document.getElementById("status").textContent =
+      "読み取り：" + jan + "\n商品を照合しています...";
+
+    if (String(jan).trim() !== String(order.jan).trim()) {
+      document.getElementById("status").textContent =
+        "商品違いです！\n読み取りJAN：" + jan +
+        "\n選択商品：" + order.name +
+        "\n正しい商品を確認してください。";
+      return;
+    }
+
+    const pin = document.getElementById("pin").value;
+    const staff = document.getElementById("staff").value;
+
+    if (!pin) throw new Error("暗証番号を入力してください。");
+    if (!staff.trim()) throw new Error("検品担当者を入力してください。");
+
     const data = await api({
       action: "recordScan",
-      pin: document.getElementById("pin").value,
+      pin: pin,
       row: order.row,
+      orderId: order.orderId,
       jan: jan,
-      staff: document.getElementById("staff").value
+      staff: staff
     });
 
     if (!data.ok) throw new Error(data.message);
 
-    order.checked = data.count;
-
-    document.getElementById("status").textContent =
-      "検品OK！ " + data.name +
-      "\n検品数：" + data.count +
-      "/" + data.planned;
-
-    if (data.count >= data.planned) {
-      orders.splice(index, 1);
-    }
-
-    updateProductList();
-
-    if (orders.length === 0) {
+    if (data.completed) {
       document.getElementById("status").textContent =
-        "すべての検品が完了しました！";
+        "検品完了！ " + data.name +
+        "\n検品数：" + data.count +
+        "/" + data.planned +
+        "\n完了一覧・検品履歴へ保存しました。";
+
+      // Apps Script側で行が移動・削除されたため一覧を再取得
+      await loadOrders();
+
+      if (orders.length === 0) {
+        document.getElementById("status").textContent =
+          "すべての検品が完了しました！";
+      }
+
+    } else {
+      order.checked = data.count;
+      updateProductList(order.orderId);
+
+      document.getElementById("status").textContent =
+        "検品OK！ " + data.name +
+        "\n検品数：" + data.count +
+        "/" + data.planned;
     }
 
   } catch (e) {
     document.getElementById("status").textContent =
-      "エラー：" + e.message;
-  }
+      "エラー：" + e.message +
+      "\n入力内容はそのままです。もう一度確認してください。";
 
-  busy = false;
-
-  if (scanner) {
-    scanner.resume();
+  } finally {
+    resumeCamera();
   }
 }
 </script>
