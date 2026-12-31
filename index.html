@@ -67,7 +67,10 @@ button + button {
 
 <button onclick="loadOrders()">出荷データ更新</button>
 <button onclick="startCamera()">カメラを起動</button>
-
+<label>賞味期限の撮影</label>
+<input type="file" id="expiryImage" accept="image/*" capture="environment">
+<button onclick="readExpiry()">賞味期限を読み取る</button>
+<div id="expiryStatus">賞味期限はまだ読み取っていません。</div>
 <div id="reader"></div>
 <div id="status">出荷データを読み込んでください。</div>
 
@@ -371,6 +374,52 @@ async function checkJAN(jan) {
 
   } finally {
     resumeCamera();
+  }
+}
+// 賞味期限のOCR読み取り
+async function readExpiry() {
+  const file = document.getElementById("expiryImage").files[0];
+  const status = document.getElementById("expiryStatus");
+
+  if (!file) {
+    status.textContent = "賞味期限の写真を撮影してください。";
+    return;
+  }
+
+  status.textContent = "賞味期限を読み取っています...";
+
+  try {
+    const result = await Tesseract.recognize(file, "eng");
+    const text = result.data.text;
+
+    const normalized = text
+      .replace(/[年月]/g, ".")
+      .replace(/日/g, "")
+      .replace(/-/g, ".")
+      .replace(/\//g, ".");
+
+    const match = normalized.match(
+      /(20\d{2})\s*[.]\s*(\d{1,2})\s*[.]\s*(\d{1,2})/
+    );
+
+    if (!match) {
+      status.textContent =
+        "日付を読み取れませんでした。明るく撮影し直してください。";
+      return;
+    }
+
+    const year = match[1];
+    const month = match[2].padStart(2, "0");
+    const day = match[3].padStart(2, "0");
+
+    const date = `${year}.${month}.${day}`;
+
+    status.textContent =
+      "読み取り結果： " + date +
+      "\nこの日付が印字と合っているか確認してください。";
+
+  } catch (e) {
+    status.textContent = "読み取りエラー：" + e.message;
   }
 }
 </script>
