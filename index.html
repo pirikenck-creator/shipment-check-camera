@@ -72,32 +72,50 @@ let busy = false;
 
 function api(params) {
   return new Promise((resolve, reject) => {
-    const callback = "shipmentCallback" +
-      Date.now() + Math.floor(Math.random() * 10000);
+    const callback = "shipmentCallback_" +
+      Date.now() + "_" +
+      Math.floor(Math.random() * 100000);
 
     const script = document.createElement("script");
     const query = new URLSearchParams({
       ...params,
-      callback
+      callback: callback
     });
 
-    window[callback] = data => {
-      resolve(data);
+    let finished = false;
+
+    const cleanup = () => {
       delete window[callback];
       script.remove();
     };
 
+    const timer = setTimeout(() => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      reject(new Error("通信タイムアウト。Safariの接続を確認してください"));
+    }, 20000);
+
+    window[callback] = data => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      cleanup();
+      resolve(data);
+    };
+
     script.onerror = () => {
-      reject(new Error("通信に失敗しました"));
-      delete window[callback];
-      script.remove();
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      cleanup();
+      reject(new Error("API読み込み失敗。URLまたは公開権限を確認してください"));
     };
 
     script.src = API_URL + "?" + query.toString();
     document.body.appendChild(script);
   });
 }
-
 async function loadOrders() {
   const pin = document.getElementById("pin").value;
 
