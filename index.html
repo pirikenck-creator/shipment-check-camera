@@ -79,7 +79,14 @@ let orders = [];
 let scanner = null;
 let busy = false;
 let cameraStarted = false;
+// 暗証番号を同じタブ内で保持
+const pinInput = document.getElementById("pin");
 
+pinInput.value = sessionStorage.getItem("shipment_pin") || "";
+
+pinInput.addEventListener("input", function() {
+  sessionStorage.setItem("shipment_pin", this.value);
+});
 
 // API通信
 function api(params) {
