@@ -14,7 +14,11 @@ body {
   margin: 0;
 }
 h2 { text-align: center; }
-label { display:block; margin-top:20px; font-size:18px; }
+label {
+  display:block;
+  margin-top:20px;
+  font-size:18px;
+}
 select,input,button {
   width:100%;
   box-sizing:border-box;
@@ -39,6 +43,7 @@ button {
   margin-top:20px;
   border-radius:10px;
   font-size:17px;
+  white-space:pre-line;
 }
 </style>
 </head>
@@ -116,6 +121,33 @@ function api(params) {
     document.body.appendChild(script);
   });
 }
+
+function updateProductList() {
+  const select = document.getElementById("product");
+  const previousIndex = Number(select.value);
+
+  select.innerHTML = "";
+
+  if (orders.length === 0) {
+    select.innerHTML =
+      '<option value="">未検品の商品はありません</option>';
+    return;
+  }
+
+  orders.forEach((o, i) => {
+    const option = document.createElement("option");
+    option.value = i;
+    option.textContent =
+      o.destination + " / " + o.name +
+      "（" + o.checked + "/" + o.planned + "）";
+    select.appendChild(option);
+  });
+
+  select.value = String(
+    Math.min(previousIndex, orders.length - 1)
+  );
+}
+
 async function loadOrders() {
   const pin = document.getElementById("pin").value;
 
@@ -136,23 +168,7 @@ async function loadOrders() {
     if (!data.ok) throw new Error(data.message);
 
     orders = data.rows || [];
-
-    const select = document.getElementById("product");
-    select.innerHTML = "";
-
-    if (orders.length === 0) {
-      select.innerHTML =
-        '<option value="">未検品の商品はありません</option>';
-    }
-
-    orders.forEach((o, i) => {
-      const option = document.createElement("option");
-      option.value = i;
-      option.textContent =
-        o.destination + " / " + o.name +
-        "（" + o.checked + "/" + o.planned + "）";
-      select.appendChild(option);
-    });
+    updateProductList();
 
     document.getElementById("status").textContent =
       "出荷データ読み込み完了：" + orders.length + "件";
@@ -203,6 +219,7 @@ async function startCamera() {
       "カメラ起動中。JANコードを読み取ってください。";
 
   } catch (e) {
+    busy = false;
     document.getElementById("status").textContent =
       "カメラエラー：" + e;
   }
@@ -213,6 +230,12 @@ async function checkJAN(jan) {
     document.getElementById("product").value
   );
   const order = orders[index];
+
+  if (!order) {
+    busy = false;
+    scanner.resume();
+    return;
+  }
 
   document.getElementById("status").textContent =
     "読み取り：" + jan + " 照合中...";
@@ -237,14 +260,23 @@ async function checkJAN(jan) {
 
     if (!data.ok) throw new Error(data.message);
 
+    order.checked = data.count;
+
     document.getElementById("status").textContent =
       "検品OK！ " + data.name +
       "\n検品数：" + data.count +
       "/" + data.planned;
 
-    alert("検品OK！\n" + data.name);
+    if (data.count >= data.planned) {
+      orders.splice(index, 1);
+    }
 
-    await loadOrders();
+    updateProductList();
+
+    if (orders.length === 0) {
+      document.getElementById("status").textContent =
+        "すべての検品が完了しました！";
+    }
 
   } catch (e) {
     document.getElementById("status").textContent =
